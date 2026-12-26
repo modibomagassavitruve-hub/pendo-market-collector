@@ -90,6 +90,11 @@ async function fromNgx() {
   const json = JSON.parse(await get('https://ngxgroup.com/wp-json/ngx-data-widgets/v1/home/index-chart?index=ASI', 30000));
   const q = json?.quote;
   if (!q?.currentPrice) throw new Error('ASI introuvable');
+  // Le site officiel peut rester figé en répondant normalement (constaté du 17 au 26/12/2026) :
+  // on n'envoie que la séance du jour. Collecte principale : backend PENDO.
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Lagos' });
+  const day = String(q.currentDateTime || '').slice(0, 10);
+  if (day !== today) return { closed: `séance du jour absente (dernière : ${day})` };
   return { value: q.currentPrice, change: round2(q.changePercentage || 0), source: 'NGX Official' };
 }
 
@@ -127,7 +132,7 @@ async function fromSem() {
   return { value: num(m[1]), change: null, source: 'SEM Official' };
 }
 
-// Collecte principale de l'EGX 30 : backend PENDO (services/egxCollector.js). Ici : doublon de sécurité.
+// Collecte principale de l'EGX 30 : backend PENDO (services/datedIndexCollector.js). Ici : doublon de sécurité.
 async function fromMubasherEgx() {
   const html = await get('https://english.mubasher.info/markets/EGX/indices/EGX30');
   const m = html.match(/\{"code":"EGX30",[^{}]*\}/);
