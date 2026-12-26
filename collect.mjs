@@ -127,14 +127,17 @@ async function fromSem() {
   return { value: num(m[1]), change: null, source: 'SEM Official' };
 }
 
+// Collecte principale de l'EGX 30 : backend PENDO (services/egxCollector.js). Ici : doublon de sécurité.
 async function fromMubasherEgx() {
-  const html = await get('https://english.mubasher.info/markets/EGX');
-  const v = html.match(/market-summary__last-price[^"]*">\s*([\d,.]+)/);
-  const c = html.match(/market-summary__change-percentage[^"]*?\b(up|down)\b[^"]*"[^>]*>\s*\(?\s*([+-]?[\d.]+)\s*%/);
-  if (!v) throw new Error('EGX30 introuvable');
-  let change = c ? parseFloat(c[2]) : null;
-  if (c && c[1] === 'down' && change > 0) change = -change;
-  return { value: num(v[1]), change: change === null ? null : round2(change), source: 'Mubasher' };
+  const html = await get('https://english.mubasher.info/markets/EGX/indices/EGX30');
+  const m = html.match(/\{"code":"EGX30",[^{}]*\}/);
+  if (!m) throw new Error('EGX30 introuvable');
+  const q = JSON.parse(m[0]);
+  // Le backend date les relevés du moment de l'envoi : on n'envoie que la séance du jour
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
+  if (q.priceDate !== today) return { closed: `pas de séance aujourd'hui (dernière : ${q.priceDate})` };
+  const change = q.previousClose > 0 ? round2(((q.value - q.previousClose) / q.previousClose) * 100) : null;
+  return { value: q.value, change, source: 'Mubasher' };
 }
 
 // 18 812,07 ou 18 812,07 (espace insécable) → 18812.07
@@ -172,6 +175,7 @@ async function collect(id) {
   for (const fn of chain) {
     try {
       const r = await fn();
+      if (r?.closed) { console.log(`  – ${id.padEnd(7)} ${r.closed}`); return null; }
       if (r && r.value > 0) return { id, ...r };
     } catch (e) { errors.push(e.message); }
   }
